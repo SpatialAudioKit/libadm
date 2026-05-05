@@ -1,112 +1,262 @@
 #pragma once
 
 #include <algorithm>
+#include <iterator>
 #include <memory>
 #include <vector>
-#include <boost/range/iterator_range_core.hpp>
-#include <boost/iterator/iterator_adaptor.hpp>
 
 namespace adm {
 
   namespace detail {
 
     /**
-     * Simple wrapper around an iterator to convert
-     * `std::shared_ptr<Element>` to `std::shared_ptr<const Element>`.
-     *
-     * While this conversion is directly supported by `std::shared_ptr`, we
-     * cannot use this automatically with iterators and containers. From a
-     * container's point of view, `std::shared_ptr<Element>` and
-     * `std::shared_ptr<const Element>` are two completly different types.
-     *
-     * Thus, we have this adaptor (which simply uses `boost::iterator_adaptor`
-     * with the correct template arguments) to do the conversion for us.
-     * @headerfile element_range.hpp <adm/helpers/element_range.hpp>
+     * Minimal iterator range; provides begin(), end(), size() and forwards
+     * to the underlying iterator pair.
      */
-    template <typename Iterator, typename Element>
-    struct ConstSharedPtrIteratorAdaptor
-        : boost::iterator_adaptor<
-              ConstSharedPtrIteratorAdaptor<Iterator, Element>, Iterator,
-              std::shared_ptr<const Element>, boost::use_default,
-              const std::shared_ptr<const Element>> {
-      typedef boost::iterator_adaptor<
-          ConstSharedPtrIteratorAdaptor<Iterator, Element>, Iterator,
-          std::shared_ptr<const Element>, boost::use_default,
-          const std::shared_ptr<const Element>>
-          Base;
+    template <typename Iterator>
+    class IteratorRange {
+     public:
+      using iterator = Iterator;
+      using const_iterator = Iterator;
+      using value_type = typename std::iterator_traits<Iterator>::value_type;
+      using reference = typename std::iterator_traits<Iterator>::reference;
+      using difference_type =
+          typename std::iterator_traits<Iterator>::difference_type;
 
-      ConstSharedPtrIteratorAdaptor() : Base() {}
-      explicit ConstSharedPtrIteratorAdaptor(Iterator it) : Base(it) {}
+      IteratorRange() = default;
+      IteratorRange(Iterator first, Iterator last)
+          : first_(std::move(first)), last_(std::move(last)) {}
+
+      template <typename OtherIt,
+                typename = std::enable_if_t<
+                    std::is_constructible_v<Iterator, OtherIt>>>
+      IteratorRange(OtherIt first, OtherIt last)
+          : first_(Iterator(std::move(first))),
+            last_(Iterator(std::move(last))) {}
+
+      Iterator begin() const { return first_; }
+      Iterator end() const { return last_; }
+
+      bool empty() const { return first_ == last_; }
+      difference_type size() const { return std::distance(first_, last_); }
+
+     private:
+      Iterator first_{};
+      Iterator last_{};
     };
 
-    template <typename Iterator, typename Element>
-    struct ConstWeakPtrIteratorAdaptor
-        : boost::iterator_adaptor<
-              ConstWeakPtrIteratorAdaptor<Iterator, Element>, Iterator,
-              std::weak_ptr<const Element>, boost::use_default,
-              const std::weak_ptr<const Element>> {
-      typedef boost::iterator_adaptor<
-          ConstWeakPtrIteratorAdaptor<Iterator, Element>, Iterator,
-          std::weak_ptr<const Element>, boost::use_default,
-          const std::weak_ptr<const Element>>
-          Base;
+    template <typename Iterator>
+    IteratorRange<Iterator> makeIteratorRange(Iterator first, Iterator last) {
+      return IteratorRange<Iterator>{std::move(first), std::move(last)};
+    }
 
-      ConstWeakPtrIteratorAdaptor() : Base() {}
-      explicit ConstWeakPtrIteratorAdaptor(Iterator it) : Base(it) {}
+    /**
+     * Iterator adaptor that wraps a base iterator yielding
+     * `std::shared_ptr<Element>` values, exposing
+     * `std::shared_ptr<const Element>` instead.
+     */
+    template <typename Iterator, typename Element>
+    class ConstSharedPtrIteratorAdaptor {
+     public:
+      using value_type = std::shared_ptr<const Element>;
+      using reference = const std::shared_ptr<const Element>;
+      using pointer = void;
+      using difference_type =
+          typename std::iterator_traits<Iterator>::difference_type;
+      using iterator_category =
+          typename std::iterator_traits<Iterator>::iterator_category;
+
+      ConstSharedPtrIteratorAdaptor() = default;
+      explicit ConstSharedPtrIteratorAdaptor(Iterator it) : it_(std::move(it)) {}
+
+      reference operator*() const { return *it_; }
+
+      ConstSharedPtrIteratorAdaptor& operator++() {
+        ++it_;
+        return *this;
+      }
+      ConstSharedPtrIteratorAdaptor operator++(int) {
+        ConstSharedPtrIteratorAdaptor tmp(*this);
+        ++it_;
+        return tmp;
+      }
+      ConstSharedPtrIteratorAdaptor& operator--() {
+        --it_;
+        return *this;
+      }
+      ConstSharedPtrIteratorAdaptor operator--(int) {
+        ConstSharedPtrIteratorAdaptor tmp(*this);
+        --it_;
+        return tmp;
+      }
+      ConstSharedPtrIteratorAdaptor& operator+=(difference_type n) {
+        it_ += n;
+        return *this;
+      }
+      ConstSharedPtrIteratorAdaptor& operator-=(difference_type n) {
+        it_ -= n;
+        return *this;
+      }
+      friend ConstSharedPtrIteratorAdaptor operator+(
+          ConstSharedPtrIteratorAdaptor a, difference_type n) {
+        a += n;
+        return a;
+      }
+      friend ConstSharedPtrIteratorAdaptor operator+(
+          difference_type n, ConstSharedPtrIteratorAdaptor a) {
+        a += n;
+        return a;
+      }
+      friend ConstSharedPtrIteratorAdaptor operator-(
+          ConstSharedPtrIteratorAdaptor a, difference_type n) {
+        a -= n;
+        return a;
+      }
+      friend difference_type operator-(const ConstSharedPtrIteratorAdaptor& a,
+                                       const ConstSharedPtrIteratorAdaptor& b) {
+        return a.it_ - b.it_;
+      }
+      reference operator[](difference_type n) const { return *(it_ + n); }
+
+      friend bool operator==(const ConstSharedPtrIteratorAdaptor& a,
+                             const ConstSharedPtrIteratorAdaptor& b) {
+        return a.it_ == b.it_;
+      }
+      friend bool operator!=(const ConstSharedPtrIteratorAdaptor& a,
+                             const ConstSharedPtrIteratorAdaptor& b) {
+        return a.it_ != b.it_;
+      }
+      friend bool operator<(const ConstSharedPtrIteratorAdaptor& a,
+                            const ConstSharedPtrIteratorAdaptor& b) {
+        return a.it_ < b.it_;
+      }
+      friend bool operator<=(const ConstSharedPtrIteratorAdaptor& a,
+                             const ConstSharedPtrIteratorAdaptor& b) {
+        return a.it_ <= b.it_;
+      }
+      friend bool operator>(const ConstSharedPtrIteratorAdaptor& a,
+                            const ConstSharedPtrIteratorAdaptor& b) {
+        return a.it_ > b.it_;
+      }
+      friend bool operator>=(const ConstSharedPtrIteratorAdaptor& a,
+                             const ConstSharedPtrIteratorAdaptor& b) {
+        return a.it_ >= b.it_;
+      }
+
+     private:
+      Iterator it_{};
+    };
+
+    /**
+     * Same as ConstSharedPtrIteratorAdaptor but for std::weak_ptr<Element>.
+     */
+    template <typename Iterator, typename Element>
+    class ConstWeakPtrIteratorAdaptor {
+     public:
+      using value_type = std::weak_ptr<const Element>;
+      using reference = const std::weak_ptr<const Element>;
+      using pointer = void;
+      using difference_type =
+          typename std::iterator_traits<Iterator>::difference_type;
+      using iterator_category =
+          typename std::iterator_traits<Iterator>::iterator_category;
+
+      ConstWeakPtrIteratorAdaptor() = default;
+      explicit ConstWeakPtrIteratorAdaptor(Iterator it) : it_(std::move(it)) {}
+
+      reference operator*() const {
+        return std::weak_ptr<const Element>(*it_);
+      }
+
+      ConstWeakPtrIteratorAdaptor& operator++() {
+        ++it_;
+        return *this;
+      }
+      ConstWeakPtrIteratorAdaptor operator++(int) {
+        ConstWeakPtrIteratorAdaptor tmp(*this);
+        ++it_;
+        return tmp;
+      }
+      ConstWeakPtrIteratorAdaptor& operator--() {
+        --it_;
+        return *this;
+      }
+      ConstWeakPtrIteratorAdaptor operator--(int) {
+        ConstWeakPtrIteratorAdaptor tmp(*this);
+        --it_;
+        return tmp;
+      }
+      ConstWeakPtrIteratorAdaptor& operator+=(difference_type n) {
+        it_ += n;
+        return *this;
+      }
+      ConstWeakPtrIteratorAdaptor& operator-=(difference_type n) {
+        it_ -= n;
+        return *this;
+      }
+      friend ConstWeakPtrIteratorAdaptor operator+(
+          ConstWeakPtrIteratorAdaptor a, difference_type n) {
+        a += n;
+        return a;
+      }
+      friend ConstWeakPtrIteratorAdaptor operator+(
+          difference_type n, ConstWeakPtrIteratorAdaptor a) {
+        a += n;
+        return a;
+      }
+      friend ConstWeakPtrIteratorAdaptor operator-(
+          ConstWeakPtrIteratorAdaptor a, difference_type n) {
+        a -= n;
+        return a;
+      }
+      friend difference_type operator-(const ConstWeakPtrIteratorAdaptor& a,
+                                       const ConstWeakPtrIteratorAdaptor& b) {
+        return a.it_ - b.it_;
+      }
+
+      friend bool operator==(const ConstWeakPtrIteratorAdaptor& a,
+                             const ConstWeakPtrIteratorAdaptor& b) {
+        return a.it_ == b.it_;
+      }
+      friend bool operator!=(const ConstWeakPtrIteratorAdaptor& a,
+                             const ConstWeakPtrIteratorAdaptor& b) {
+        return a.it_ != b.it_;
+      }
+
+     private:
+      Iterator it_{};
     };
 
     /**
      * Helper template to get the iterator_range type for
      * `std::shared_ptr<Element>` in an `std::vector`.
-     * @sa struct ElementRangeImpl<const Element>
-     * @headerfile element_range.hpp <adm/helpers/element_range.hpp>
      */
     template <typename Element>
     struct ElementRangeImpl {
-      using type = typename boost::iterator_range<
+      using type = IteratorRange<
           typename std::vector<std::shared_ptr<Element>>::const_iterator>;
     };
 
     /**
-     * Specialization of the helper template to get the iterator_range type
-     * for `std::shared_ptr<const Element>` in a `std::vector`.
-     *
-     * The main trick here is that we use `ConstSharedPtrIteratorAdaptor` to
-     * get iterators to `std::shared_ptr<const Element>`  from a
-     * `std::vector` containing `std::shared_ptr<Element>`.
-     * @headerfile element_range.hpp <adm/helpers/element_range.hpp>
+     * Specialization for `const Element` that exposes
+     * `std::shared_ptr<const Element>` values via the adaptor.
      */
     template <typename Element>
     struct ElementRangeImpl<const Element> {
-      using type = typename boost::iterator_range<ConstSharedPtrIteratorAdaptor<
+      using type = IteratorRange<ConstSharedPtrIteratorAdaptor<
           typename std::vector<std::shared_ptr<Element>>::const_iterator,
           Element>>;
     };
 
-    /**
-     * Helper template to get the iterator_range type for
-     * `std::weak_ptr<Element>` in an `std::vector`.
-     * @sa struct ElementRangeImpl<const Element>
-     * @headerfile element_range.hpp <adm/helpers/element_range.hpp>
-     */
     template <typename Element>
     struct ElementRangeWeakImpl {
-      using type = typename boost::iterator_range<
+      using type = IteratorRange<
           typename std::vector<std::weak_ptr<Element>>::const_iterator>;
     };
 
-    /**
-     * Specialization of the helper template to get the iterator_range type
-     * for `std::weak_ptr<const Element>` in a `std::vector`.
-     *
-     * The main trick here is that we use `ConstSharedPtrIteratorAdaptor` to
-     * get iterators to `std::weak_ptr<const Element>`  from a
-     * `std::vector` containing `std::weak_ptr<Element>`.
-     * @headerfile element_range.hpp <adm/helpers/element_range.hpp>
-     */
     template <typename Element>
     struct ElementRangeWeakImpl<const Element> {
-      using type = typename boost::iterator_range<ConstWeakPtrIteratorAdaptor<
+      using type = IteratorRange<ConstWeakPtrIteratorAdaptor<
           typename std::vector<std::weak_ptr<Element>>::const_iterator,
           Element>>;
     };
@@ -115,49 +265,10 @@ namespace adm {
 
   /**
    * @brief Proxy access to a STL iterator range of Adm elements
-   * @headerfile element_range.hpp <adm/helpers/element_range.hpp>
    *
-   * This templated alias gives access to a range of `std::shared_ptr<>`
-   * to Adm elements.
-   *
-   * This value type of the underlying iterator/range will be either
-   * `std::shared_ptr<Element>` or `const std::shared_ptr<const      *
-   * Element`> in the case of `const Element` template parameter.
-   *
-   * The latter case is the main reason for the existence of this alias and
-   * its supporting classes, as this allows as to return a  range of "real"
-   * `const` elements.
-   *
-   * The range itself is simply implemented by using `boost::iterator_range`.
-   *
-   * One make use the convenience `detail::makeElementRange()` function to
-   * quickly create a range from an container.
-   *
-   * @code
-    ElementRange<AudioObject> getMutableAudioObjects();
-    ElementRange<const AudioObject> getConstAudioObjects();
-
-    // ...
-
-    for (const auto element& : getMutableAudioObjects()) {
-      // element is of type std::shared_ptr<AudioObject>
-      // ...
-     }
-
-    for (const auto element& : getMutableAudioObjects()) {
-       // element is of type std::shared_ptr<const AudioObject>
-       // ...
-    }
-   @endcode
-   *
-   * @note
-   * Please note that the range will *always* be represented by
-   * `const_iterator`s. The difference is between `Element` and `const
-   * Element` is the *value type* of the iterators.
-   *
-   * The rationale for this is that it's not allowed to change the range
-   * itself via its iterators, because there are member functions of the
-   * parent elements to achieve this and ensure internal invariants to hold.
+   * Templated alias yielding a range of `std::shared_ptr<>` (or
+   * `std::shared_ptr<const T>` when instantiated with `const T`) to ADM
+   * elements.
    */
   template <typename Element>
   using ElementRange = typename detail::ElementRangeImpl<Element>::type;
@@ -167,27 +278,17 @@ namespace adm {
 
   namespace detail {
 
-    /**
-     * Convenience function overload to create an range to **const**
-     * `Element`s when given a **const** Container.
-     * @sa makeElementRange(Container&);
-     */
     template <typename Element, typename Container>
     ElementRange<const Element> makeElementRange(const Container &container) {
-      typedef typename Container::const_iterator const_iterator;
-      typedef ConstSharedPtrIteratorAdaptor<const_iterator, Element> Adaptor;
-      return boost::make_iterator_range(Adaptor(container.cbegin()),
-                                        Adaptor(container.cend()));
+      using const_iterator = typename Container::const_iterator;
+      using Adaptor = ConstSharedPtrIteratorAdaptor<const_iterator, Element>;
+      return makeIteratorRange(Adaptor(container.cbegin()),
+                               Adaptor(container.cend()));
     }
 
-    /**
-     * Convenience function overload to create an range to
-     * `Element`s when given a **non-const** Container.
-     * @sa makeElementRange(const Container&);
-     */
     template <typename Element, typename Container>
     ElementRange<Element> makeElementRange(Container &container) {
-      return boost::make_iterator_range(container.cbegin(), container.cend());
+      return makeIteratorRange(container.cbegin(), container.cend());
     }
 
     template <typename Element, typename Container>
